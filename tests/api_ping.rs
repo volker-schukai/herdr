@@ -156,10 +156,12 @@ fn spawn_herdr_with_options(
     let child = pair.slave.spawn_command(cmd).unwrap();
     register_spawned_herdr_pid(child.process_id());
 
-    SpawnedHerdr {
+    let spawned = SpawnedHerdr {
         _master: pair.master,
         child,
-    }
+    };
+    support::wait_for_api_backend(socket_path, Duration::from_secs(10));
+    spawned
 }
 
 struct JsonLineReader {

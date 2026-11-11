@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, Once, OnceLock};
@@ -29,6 +29,26 @@ const CLIENT_MESSAGE_ENDPOINT_CONTROL: u32 = 20;
 pub fn isolate_herdr_test_process(command: &mut CommandBuilder) {
     command.env_remove("HERDR_STARTUP_CWD");
     command.env_remove("HERDR_SESSION");
+}
+
+/// Socket binding precedes backend initialization, including manifest compilation.
+pub fn wait_for_api_backend(socket_path: &Path, timeout: Duration) {
+    wait_for_socket(socket_path, timeout);
+    let mut stream = UnixStream::connect(socket_path).expect("connect to API backend");
+    stream
+        .set_read_timeout(Some(timeout))
+        .expect("set backend readiness deadline");
+    stream
+        .write_all(b"{\"id\":\"backend-ready\",\"method\":\"workspace.list\",\"params\":{}}\n")
+        .expect("request backend readiness");
+    let mut line = String::new();
+    BufReader::new(stream)
+        .read_line(&mut line)
+        .expect("backend readiness response before deadline");
+    let response: serde_json::Value =
+        serde_json::from_str(&line).expect("valid backend readiness response");
+    assert_eq!(response["id"], "backend-ready");
+    assert!(response.get("result").is_some(), "{response}");
 }
 
 pub fn register_spawned_herdr_pid(pid: Option<u32>) {
